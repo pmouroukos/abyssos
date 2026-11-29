@@ -23,11 +23,17 @@ export async function auditFlow(mobile, base, output) {
     await page.goto(base);
     await page.locator('#day-number').filter({ hasText: /\d/ }).waitFor();
     assert.equal(await page.locator('html').getAttribute('lang'), 'el');
+    const today = await (await context.request.get(new URL('/api/today', base).href)).json();
+    assert.equal(await page.locator('#start-btn').textContent(), today.available ? 'Ημερήσια κατάδυση' : 'Πιλοτική εξάσκηση');
+    if (!today.available) {
+      assert.match(await page.locator('#daily-status').innerText(), /Δεν έχει προγραμματιστεί/);
+      assert.ok(await page.locator('[data-action="daily"]').isDisabled());
+    }
     await page.screenshot({ path: output + '/home.png' });
     await page.locator('#guide-btn').click();
     await page.getByRole('heading', { name: 'Πώς παίζεται το Abyssos' }).waitFor();
     await page.locator('#close-guide').click();
-    await page.locator(mobile ? '#practice-btn' : '#start-btn').click();
+    await page.locator(today.available ? '#practice-btn' : '#start-btn').click();
     const answers = ['Τζια', 'ΦΕΤΑ', 'Ζάρι', 'Άγγελος Χαριστέας', 'Δημήτρης Διαμαντίδης', 'Ιβήρων', 'έψιλον'];
     for (const [i, answer] of answers.entries()) {
       await phase('answering');
@@ -74,12 +80,15 @@ export async function auditFlow(mobile, base, output) {
     await page.locator('#copy-result').click();
     assert.match(await page.evaluate(() => navigator.clipboard.readText()), /Abyssos.*\n160\/700/);
     await page.getByRole('button', { name: '5 από 5' }).click();
-    await page.locator('#rating-status').filter({ hasText: 'αποθηκεύτηκε τοπικά' }).waitFor();
+    await page.locator('#rating-status').filter({ hasText: 'αποθηκεύτηκε στη βάση του παιχνιδιού' }).waitFor();
+    await page.locator('#suggestion').fill('Δοκιμή τοπικής πρότασης');
+    await page.locator('#suggestion-form button').click();
+    await page.locator('#suggestion-status').filter({ hasText: 'αποθηκεύτηκε στη βάση του παιχνιδιού' }).waitFor();
     await page.reload();
     await phase('done');
     assert.equal(await page.evaluate(() => JSON.parse(window.render_game_to_text()).score), 160);
     assert.deepEqual(errors, []);
-    const report = { viewport, mode: state.mode, rounds: 7, score: state.score, errors };
+    const report = { viewport, dailyAvailable: today.available, mode: state.mode, rounds: 7, score: state.score, errors };
     await writeFile(output + '/report.json', JSON.stringify(report, null, 2));
     console.log(report);
   } finally {

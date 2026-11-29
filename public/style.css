@@ -227,3 +227,5 @@ body[data-phase="done"] .mascot{z-index:15}
 .begin-btn { animation: none; }
 .tagline { color: #174b64; }
 .subline { color: #29455c; }
+#daily-status { margin: 0; line-height: 1.4; }
+#start-btn:disabled, [data-action="daily"]:disabled { opacity: .55; cursor: default; }

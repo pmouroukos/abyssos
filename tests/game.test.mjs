@@ -2,18 +2,32 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
-import worker from '../src/worker.mjs';
-import { PILOT, greekPilot } from '../src/content/pilot.mjs';
-const pilot = greekPilot('2026-11-29');
+import worker, { createWorker } from '../src/worker.mjs';
+import { PILOT } from '../src/content/pilot.mjs';
+import { createCalendar, greekEdition } from '../src/content/catalog.mjs';
+const pilot = greekEdition('2026-11-29', 'practice');
+
+// Synthetic editions exist only in these tests, never in the shipped calendar.
+function fixture(date) {
+  const prompts = structuredClone(PILOT);
+  for (const prompt of prompts) {
+    prompt.id = date + '-' + prompt.id;
+    prompt.locales.el.text = date + ' ' + prompt.locales.el.text;
+    for (const a of prompt.answers) a.id = date + '-' + a.id;
+  }
+  return {date, prompts};
+}
 import { documents } from '../src/docs.mjs';
 import { athensDate, resetAt, normalize, matchAnswer, TIERS } from '../public/rules.mjs';
 import { homePage } from '../src/html.mjs';
 
-function database(){
+function database(beforeMigration){
   const db=new DatabaseSync(':memory:');
   db.exec(readFileSync(new URL('../migrations/0001_initial.sql',import.meta.url),'utf8'));
   db.exec(readFileSync(new URL('../migrations/0002_pause.sql',import.meta.url),'utf8'));
   db.exec(readFileSync(new URL('../migrations/0003_answer_id.sql',import.meta.url),'utf8'));
+  beforeMigration?.(db);
+  db.exec(readFileSync(new URL('../migrations/0004_puzzle_modes.sql',import.meta.url),'utf8'));
   const prepare=sql=>({
     bind(...args){
       const s=db.prepare(sql);
@@ -27,7 +41,7 @@ function database(){
   });
   return{prepare,async batch(statements){db.exec('BEGIN');try{const r=[];for(const s of statements)r.push(await s.run());db.exec('COMMIT');return r}catch(e){db.exec('ROLLBACK');throw e}},close:()=>db.close()};
 }
-function service(db=database()){const env={DB:db,BUCKET:{put:async()=>{},get:async()=>null},LOCAL_DEVELOPMENT:'true',REFERENCE_SYNC:'false',ASSETS:{fetch:async()=>new Response('not found',{status:404})}};let cookie='';return{env,async call(path,data,extra={}){const r=await worker.fetch(new Request('http://localhost:3051'+path,{...(data===undefined?{}:{method:'POST',body:JSON.stringify(data),headers:{'Content-Type':'application/json','Cookie':cookie,...extra}}),...(data===undefined?{headers:{Cookie:cookie,...extra}}:{})}),env,{});if(r.headers.get('Set-Cookie'))cookie=r.headers.get('Set-Cookie').split(';')[0];return{status:r.status,body:await r.json()}},cookie:()=>cookie};}
+function service(db=database(), editions=[fixture(athensDate())]){const app=createWorker(createCalendar(editions));const env={DB:db,BUCKET:{put:async()=>{},get:async()=>null},LOCAL_DEVELOPMENT:'true',REFERENCE_SYNC:'false',ASSETS:{fetch:async()=>new Response('not found',{status:404})}};let cookie='';return{env,async call(path,data,extra={}){const r=await app.fetch(new Request('http://localhost:3051'+path,{...(data===undefined?{}:{method:'POST',body:JSON.stringify(data),headers:{'Content-Type':'application/json','Cookie':cookie,...extra}}),...(data===undefined?{headers:{Cookie:cookie,...extra}}:{})}),env,{});if(r.headers.get('Set-Cookie'))cookie=r.headers.get('Set-Cookie').split(';')[0];return{status:r.status,body:await r.json()}},cookie:()=>cookie};}
 
 test('Athens dates advance at local midnight on both DST transition weekends', () => {
   for (const [day, end, hours] of [
@@ -127,7 +141,8 @@ test('the pilot homepage and edition expose only Greek gameplay and no answer sh
   const first=(await s.call('/api/today')).body;
   const second=(await s.call('/api/start',{})).body;
   assert.deepEqual(first.prompts,second.prompts);
-  assert.deepEqual(first.prompts.map(p=>p.text),pilot.prompts.map(p=>p.text));
+  assert.equal(first.available,true);
+  assert.notDeepEqual(first.prompts.map(p=>p.text),pilot.prompts.map(p=>p.text));
   assert.ok(first.prompts.every(p=>p.rule && !p.answers));
   assert.equal((await s.call('/api/admin/sync',{})).status,404);
   s.env.DB.close();
@@ -138,8 +153,9 @@ test('public docs GET and HEAD are readable UTF-8 and not SPA HTML',async()=>{
 
 test('two players share the edition and an unfinished dive keeps its date at midnight', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-10-25T21:59:59Z') });
-  const s = service();
-  const peer = service(s.env.DB);
+  const editions = ['2026-10-25','2026-10-26'].map(fixture);
+  const s = service(database(), editions);
+  const peer = service(s.env.DB, editions);
   const game = (await s.call('/api/start', {})).body;
   const second = (await peer.call('/api/start', {})).body;
   assert.notEqual(game.runId, second.runId);
@@ -150,8 +166,76 @@ test('two players share the edition and an unfinished dive keeps its date at mid
   assert.equal(nextDay.date, '2026-10-26');
   assert.equal(nextDay.dayNumber, game.dayNumber + 1);
   assert.notEqual(nextDay.runId, game.runId);
+  assert.notDeepEqual(nextDay.prompts, game.prompts);
   const earlier = (await s.call('/api/state?run=' + game.runId)).body;
   assert.equal(earlier.date, game.date);
   assert.deepEqual(earlier.prompts, game.prompts);
   s.env.DB.close();
+});
+
+test('editorial checks reject broken editions before publication', () => {
+  const date = '2026-12-01';
+  for (const [change, error] of [
+    [e => { e.date = '2026-02-30'; }, /Athens date/],
+    [e => e.prompts.pop(), /7 prompts/],
+    [e => { e.prompts[0].id = e.prompts[1].id; }, /duplicate ID/],
+    [e => { e.prompts[0].answers[1].id = e.prompts[0].answers[0].id; }, /duplicate ID/],
+    [e => { e.prompts[0].locales.el.text = PILOT[0].locales.el.text; }, /repeated question/],
+    [e => e.prompts[0].answers.pop(), /reviewed answers/],
+    [e => { e.prompts[0].answers = []; }, /reviewed answers/],
+    [e => { e.prompts[0].sources = []; }, /source URLs/],
+    [e => { e.prompts[0].sources = ['file:///test']; }, /source URLs/],
+    [e => { e.prompts[0].locales.el.rule = ' '; }, /rule/],
+    [e => { e.prompts[0].answers[0].tier = 'constructor'; }, /tier/],
+    [e => { e.prompts[0].answers[0].locales.el.aliases = ['ΜΥΚΟΝΟΣ']; }, /ambiguous spelling/],
+  ]) {
+    const edition = fixture(date);
+    change(edition);
+    assert.throws(() => createCalendar([edition]), error);
+  }
+  assert.throws(() => createCalendar([fixture(date), fixture(date)]), /duplicate Athens date/);
+});
+
+test('an empty date stays empty after practice and a legacy pilot can resume', async () => {
+  const date = athensDate(), player = crypto.randomUUID(), id = crypto.randomUUID();
+  const snapshot = greekEdition(date, 'practice');
+  snapshot.prompts[0].text = 'Αρχειοθετημένη εκφώνηση';
+  const db = database(old => {
+    old.prepare('INSERT INTO puzzles(date,day_number,source,content) VALUES(?,?,?,?)')
+      .run(date,1,snapshot.source,JSON.stringify(snapshot));
+    old.prepare("INSERT INTO runs(id,player,date,mode,round_start,created_at) VALUES(?,?,?,'daily',?,?)")
+      .run(id,player,date,Date.now(),Date.now());
+  });
+  const s = service(db, []);
+  const existing = (await s.call('/api/state?run='+id, undefined, {Cookie:'abyssos_player='+player})).body;
+  assert.equal(existing.mode,'practice');
+  assert.equal(existing.prompts[0].text,snapshot.prompts[0].text);
+  const practice = (await s.call('/api/start',{practice:true})).body;
+  assert.equal(practice.mode,'practice');
+  assert.equal(practice.prompts[0].text,snapshot.prompts[0].text);
+  const unavailable = await s.call('/api/today');
+  assert.deepEqual(unavailable.body,{available:false,date,resetsAt:resetAt(date)});
+  assert.equal((await s.call('/api/start',{})).status,404);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM runs WHERE mode='daily'").first()).n,0);
+
+  const scheduled = service(db);
+  const daily = (await scheduled.call('/api/start',{}, {Cookie:'abyssos_player='+player})).body;
+  assert.equal(daily.mode,'daily');
+  assert.notEqual(daily.prompts[0].text, practice.prompts[0].text);
+  const changed = fixture(date);
+  changed.prompts[0].locales.el.text = 'Αλλαγμένη εκφώνηση';
+  assert.deepEqual((await service(db,[changed]).call('/api/today')).body.prompts, daily.prompts);
+  db.close();
+});
+
+test('robots and sitemap follow the Abyssos site origin', async () => {
+  const env = {SITE_URL:'https://abyssos.example/'};
+  for (const path of ['/robots.txt','/sitemap.xml']) {
+    const request = new Request('https://preview.example'+path);
+    const configured = await (await worker.fetch(request,env)).text();
+    assert.match(configured,/https:\/\/abyssos\.example\//);
+    assert.doesNotMatch(configured,/localhost|openkrillion|preview\.example/);
+    const fallback = await (await worker.fetch(request,{})).text();
+    assert.match(fallback,/https:\/\/preview\.example\//);
+  }
 });

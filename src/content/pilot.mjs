@@ -5,14 +5,14 @@ const player = (id, tier, name, ...aliases) =>
   entry(id, tier, name, name.split(' ').at(-1), ...aliases);
 const monastery = (id, tier, name, ...aliases) =>
   entry(id, tier, name, ...aliases, ...[name, ...aliases].flatMap(n => ['Μονή ' + n, 'Ιερά Μονή ' + n]));
-const prompt = (id, text, rule, sources, answers) => ({
-  id, locales: { el: { text, rule } }, sources, answers,
+const prompt = (id, text, rule, expectedAnswers, sources, answers) => ({
+  id, locales: { el: { text, rule } }, expectedAnswers, sources, answers,
 });
 
 export const PILOT = [
   prompt('cyclades', 'Ονόμασε ένα κατοικημένο νησί των Κυκλάδων.',
     'Μετράμε νησιά των Κυκλάδων με τουλάχιστον έναν μόνιμο κάτοικο στην απογραφή του 2021.',
-    ['https://www.statistics.gr/documents/20181/17286366/FEK-2024-Tefxos-B-02090.pdf/d4daffb1-7210-a172-9729-52d4771ae785'], [
+    30, ['https://www.statistics.gr/documents/20181/17286366/FEK-2024-Tefxos-B-02090.pdf/d4daffb1-7210-a172-9729-52d4771ae785'], [
       entry('santorini', 'plankton', 'Σαντορίνη', 'Θήρα'),
       entry('mykonos', 'plankton', 'Μύκονος'),
       entry('naxos', 'plankton', 'Νάξος'),
@@ -48,7 +48,7 @@ export const PILOT = [
     ]),
   prompt('pdo-cheese', 'Ονόμασε ένα ελληνικό τυρί με καταχωρισμένη Προστατευόμενη Ονομασία Προέλευσης.',
     'Κατάλογος ΥΠΑΑΤ της 8ης Ιουνίου 2026, μόνο εγγραφές ΠΟΠ. Στις γραβιέρες χρειάζεται και ο τόπος.',
-    ['https://www.minagric.gr/for-farmer-2/2012-02-02-07-52-07/ellinikaproionta/1270-tiria', 'https://eur-lex.europa.eu/eli/reg_impl/2024/2972/oj'], [
+    23, ['https://www.minagric.gr/for-farmer-2/2012-02-02-07-52-07/ellinikaproionta/1270-tiria', 'https://eur-lex.europa.eu/eli/reg_impl/2024/2972/oj'], [
       entry('anevato', 'deepcut', 'Ανεβατό'),
       entry('galotyri', 'rare', 'Γαλοτύρι'),
       entry('graviera-agrafon', 'deepcut', 'Γραβιέρα Αγράφων'),
@@ -75,7 +75,7 @@ export const PILOT = [
     ]),
   prompt('eurovision', 'Ονόμασε ένα τραγούδι που εκπροσώπησε την Ελλάδα στη Eurovision από το 2000 έως και το 2025.',
     'Δεκτός ο τίτλος τραγουδιού που διαγωνίστηκε, ακόμη και μόνο σε ημιτελικό. Η Ελλάδα απουσίαζε το 2000 και ο διαγωνισμός του 2020 ματαιώθηκε.',
-    ['https://www.eurovision.com/eurovision-song-contest/countries/greece/', 'https://eurovision.games/en/countries/greece'], [
+    24, ['https://www.eurovision.com/eurovision-song-contest/countries/greece/', 'https://eurovision.games/en/countries/greece'], [
       entry('gr-2001', 'rare', '(I Would) Die for You', 'Die for You'),
       entry('gr-2002', 'rare', 'S.A.G.A.P.O.', 'Sagapo', 'Σ’ αγαπώ', 'Σαγαπώ'),
       entry('gr-2003', 'deepcut', 'Never Let You Go'),
@@ -103,7 +103,7 @@ export const PILOT = [
     ]),
   prompt('euro-2004', 'Ονόμασε έναν παίκτη της αποστολής της Ελλάδας στο Euro 2004.',
     'Τελική αποστολή των 23, ακόμη κι αν ο παίκτης δεν αγωνίστηκε. Αρκεί το επώνυμο.',
-    ['https://www.uefa.com/uefaeuro/history/news/0254-0d7b49f4e960-701a591bf0c9-1000--greek-duo-retain-their-places/'], [
+    23, ['https://www.uefa.com/uefaeuro/history/news/0254-0d7b49f4e960-701a591bf0c9-1000--greek-duo-retain-their-places/'], [
       player('nikopolidis', 'plankton', 'Αντώνης Νικοπολίδης', 'Αντώνιος Νικοπολίδης'),
       player('chalkias', 'rare', 'Κώστας Χαλκιάς', 'Κωνσταντίνος Χαλκιάς'),
       player('katergiannakis', 'krillion', 'Φάνης Κατεργιαννάκης', 'Θεοφάνης Κατεργιαννάκης'),
@@ -130,7 +130,7 @@ export const PILOT = [
     ]),
   prompt('eurobasket-2005', 'Ονόμασε έναν παίκτη της Εθνικής Ελλάδας που κατέκτησε το EuroBasket 2005.',
     'Η δωδεκάδα των ανδρών της διοργάνωσης του 2005. Αρκεί το επώνυμο.',
-    ['https://www.fiba.basketball/en/history/208-fiba-eurobasket/2725/teams/greece', 'https://www.basket.gr/main-slider/to-ypoyrgeio-athlitismoy-kai-i-eok-timo/130163/'], [
+    12, ['https://www.fiba.basketball/en/history/208-fiba-eurobasket/2725/teams/greece', 'https://www.basket.gr/main-slider/to-ypoyrgeio-athlitismoy-kai-i-eok-timo/130163/'], [
       player('bourousis', 'rare', 'Γιάννης Μπουρούσης', 'Ιωάννης Μπουρούσης'),
       player('diamantidis', 'plankton', 'Δημήτρης Διαμαντίδης', 'Δημήτριος Διαμαντίδης'),
       player('dikoudis', 'deepcut', 'Δήμος Ντικούδης', 'Δημοσθένης Ντικούδης'),
@@ -146,7 +146,7 @@ export const PILOT = [
     ]),
   prompt('athos', 'Ονόμασε μία από τις είκοσι μονές του Αγίου Όρους.',
     'Οι είκοσι κυρίαρχες μονές του Άθω. Δεκτό το όνομα μόνο του ή με «Μονή» ή «Ιερά Μονή». Οι σκήτες εξαιρούνται.',
-    ['https://www.athoszone.com/mones/', 'https://ec-patr.org/entities/monastiki-politeia-agioy-oroys/'], [
+    20, ['https://www.athoszone.com/mones/', 'https://ec-patr.org/entities/monastiki-politeia-agioy-oroys/'], [
       monastery('lavra', 'plankton', 'Μεγίστης Λαύρας', 'Μεγίστη Λαύρα', 'Μεγάλη Λαύρα'),
       monastery('vatopedi', 'plankton', 'Βατοπαιδίου', 'Βατοπεδίου', 'Βατοπέδι', 'Βατοπαίδι'),
       monastery('iviron', 'schooler', 'Ιβήρων'),
@@ -170,7 +170,7 @@ export const PILOT = [
     ]),
   prompt('letters', 'Ονόμασε ένα γράμμα του ελληνικού αλφαβήτου που το πλήρες ελληνικό όνομά του δεν περιέχει το γράμμα “α”.',
     'Ελέγχουμε το νεοελληνικό πλήρες όνομα και των 24 γραμμάτων, αγνοώντας τόνους. Δεκτό το πλήρες όνομα ή το ίδιο το ελληνικό σύμβολο.',
-    ['https://access.uoa.gr/nemeth/NPMSymbol2.htm', 'https://museduc.gr/docs/gymnasio/grammatiki.pdf'], [
+    11, ['https://access.uoa.gr/nemeth/NPMSymbol2.htm', 'https://museduc.gr/docs/gymnasio/grammatiki.pdf'], [
       entry('epsilon', 'schooler', 'έψιλον', 'ε'),
       entry('mu', 'schooler', 'μι', 'μ'),
       entry('nu', 'rare', 'νι', 'ν'),
@@ -184,14 +184,3 @@ export const PILOT = [
       entry('psi', 'deepcut', 'ψι', 'ψ'),
     ]),
 ];
-
-export function greekPilot(date) {
-  return {
-    date, dayNumber: 1 + Math.round((Date.parse(date) - Date.UTC(2026, 10, 29)) / 86400000),
-    source: 'Abyssos · Πιλοτική επτάδα',
-    prompts: PILOT.map(({ id, locales, sources, answers }) => ({
-      id, ...locales.el, sources,
-      answers: answers.map(({ id, tier, locales }) => ({ id, tier, answer: locales.el.name, aliases: locales.el.aliases })),
-    })),
-  };
-}
