@@ -47,7 +47,8 @@ export function resetAt(date) {
   }
   return high;
 }
-export function shareText(day, results) {
+export function shareText(day, results, mode = 'daily') {
   const score = results.reduce((s, r) => s + r.score, 0);
-  return `Abyssos #${day}\n${score}/700 · ${score * 10} μ.\n${results.map(r => TIERS[r.tier]?.emoji || '⬛').join('')}`;
+  const title = mode === 'practice' ? 'Abyssos · Πιλοτική εξάσκηση' : `Abyssos #${day}`;
+  return `${title}\n${score}/700 · ${score * 10} μ.\n${results.map(r => TIERS[r.tier]?.emoji || '⬛').join('')}`;
 }

@@ -1,7 +1,7 @@
 import { SITE } from './config.mjs';
 import { documents } from './docs.mjs';
 import { homePage, infoPage } from './html.mjs';
-import { greekPilot } from './content/pilot.mjs';
+import { calendar, greekEdition } from './content/catalog.mjs';
 import { TIERS, matchAnswer, athensDate, resetAt, ROUND_MS, PREVIEW_MS } from '../public/rules.mjs';
 
 const json = (data, status = 200, extra = {}) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store', ...extra } });
@@ -12,22 +12,20 @@ function headers(response, additional = {}) {
   for (const [k, v] of Object.entries({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'Permissions-Policy': 'camera=(), microphone=(), geolocation=()', 'X-Frame-Options': 'SAMEORIGIN', ...additional })) h.set(k, v);
   return new Response(response.body, { status: response.status, headers: h });
 }
-async function puzzleFor(env, date) {
-  // Freeze the edition on first access so a resumed dive keeps its answer sheet.
-  const read = env.DB.prepare('SELECT content FROM puzzles WHERE date=?').bind(date);
-  const stored = await read.first();
-  if (stored) return JSON.parse(stored.content);
-  const puzzle = greekPilot(date);
-  await env.DB.prepare('INSERT OR IGNORE INTO puzzles(date,day_number,source,content) VALUES(?,?,?,?)')
-    .bind(date, puzzle.dayNumber, puzzle.source, JSON.stringify(puzzle)).run();
-  return JSON.parse((await read.first()).content);
+async function savedPuzzle(env, date, mode) {
+  const row = await env.DB.prepare('SELECT content FROM puzzles WHERE date=? AND mode=?').bind(date, mode).first();
+  return row ? JSON.parse(row.content) : null;
+}
+async function saveEdition(env, edition, mode) {
+  await env.DB.prepare('INSERT OR IGNORE INTO puzzles(date,mode,day_number,source,content) VALUES(?,?,?,?,?)')
+    .bind(edition.date, mode, edition.dayNumber, edition.source, JSON.stringify(edition)).run();
 }
 function promptDTO(puzzle) {
   return { date: puzzle.date, dayNumber: puzzle.dayNumber, source: puzzle.source, resetsAt: resetAt(puzzle.date), prompts: puzzle.prompts.map(({ id, text, rule }) => ({ id, text, rule })) };
 }
 async function state(env, run) {
   const results = (await env.DB.prepare('SELECT round,raw_answer AS rawAnswer,answer_id AS answerId,answer,tier,score FROM answers WHERE run_id=? ORDER BY round').bind(run.id).all()).results;
-  const puzzle = await puzzleFor(env, run.date);
+  const puzzle = await savedPuzzle(env, run.date, run.mode);
   for (const result of results) {
     if (result.answer && !result.answerId) {
       result.answerId = puzzle.prompts[result.round].answers.find(a => a.answer === result.answer)?.id ?? null;
@@ -47,9 +45,13 @@ async function limit(env, request, player) {
   if (count.count === 1) await env.DB.prepare('DELETE FROM rate_limits WHERE window<?').bind(window - 5).run();
   return count.count <= 100;
 }
-async function api(request, env, url) {
+async function api(request, env, url, days) {
   const date = athensDate(), path = url.pathname, player = playerId(request);
-  if (request.method === 'GET' && path === '/api/today') return json(promptDTO(await puzzleFor(env, date)));
+  if (request.method === 'GET' && path === '/api/today') {
+    if (!days.has(date)) return json({ available: false, date, resetsAt: resetAt(date) });
+    const puzzle = await savedPuzzle(env, date, 'daily') ?? greekEdition(date, 'daily', days);
+    return json({ available: true, ...promptDTO(puzzle) });
+  }
   if (request.method === 'GET' && path === '/api/health') return json({ ok: true, name: SITE.name, database: !!(await env.DB.prepare('SELECT 1 AS ok').first()), storage: !!env.BUCKET });
   if (request.method === 'GET' && path === '/api/state') {
     const run = await ownRun(env, url.searchParams.get('run'), player);
@@ -58,8 +60,8 @@ async function api(request, env, url) {
   if (request.method === 'GET' && path === '/api/review') {
     const run = await ownRun(env, url.searchParams.get('run'), player);
     if (!run?.completed) return fail('Ολοκλήρωσε τη βουτιά για να δεις τις απαντήσεις.', 403);
-    const puzzle = await puzzleFor(env, run.date);
-    const population = (await env.DB.prepare("SELECT r.id,SUM(a.score) AS score FROM runs r JOIN answers a ON a.run_id=r.id WHERE r.date=? AND r.mode='daily' AND r.completed=1 GROUP BY r.id").bind(run.date).all()).results;
+    const puzzle = await savedPuzzle(env, run.date, run.mode);
+    const population = run.mode === 'practice' ? [] : (await env.DB.prepare("SELECT r.id,SUM(a.score) AS score FROM runs r JOIN answers a ON a.run_id=r.id WHERE r.date=? AND r.mode='daily' AND r.completed=1 GROUP BY r.id").bind(run.date).all()).results;
     const own = await state(env, run);
     const others = population.filter(p => p.id !== run.id);
     const dist = Array.from({ length: 71 }, () => 0);
@@ -74,9 +76,11 @@ async function api(request, env, url) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return fail('Μη έγκυρο αίτημα.');
   if (path === '/api/start') {
     const id = player || crypto.randomUUID(), mode = data.practice === true ? 'practice' : 'daily';
-    await puzzleFor(env, date);
+    const edition = greekEdition(date, mode, days);
+    if (!edition) return fail('Δεν έχει προγραμματιστεί ημερήσια επτάδα για σήμερα. Μπορείς να παίξεις την πιλοτική στην εξάσκηση.', 404);
     let run = mode === 'daily' ? await env.DB.prepare("SELECT * FROM runs WHERE player=? AND date=? AND mode='daily'").bind(id, date).first() : null;
     if (!run) {
+      await saveEdition(env, edition, mode);
       const rid = crypto.randomUUID();
       await env.DB.prepare('INSERT OR IGNORE INTO runs(id,player,date,mode,round_start,created_at) VALUES(?,?,?,?,?,?)').bind(rid, id, date, mode, Date.now() + PREVIEW_MS, Date.now()).run();
       run = mode === 'daily' ? await env.DB.prepare("SELECT * FROM runs WHERE player=? AND date=? AND mode='daily'").bind(id,date).first() : await ownRun(env,rid,id);
@@ -106,7 +110,7 @@ async function api(request, env, url) {
     if (run.paused_at) return fail('Κλείσε το μενού για να συνεχίσεις.',409);
     if (run.completed || run.round_start === null || data.round !== run.next_round) return json({ state: await state(env, run), alreadyScored: true });
     if (Date.now() < run.round_start && env.LOCAL_DEVELOPMENT !== 'true') return fail('Ο χρόνος απάντησης δεν έχει αρχίσει ακόμη.',409);
-    const puzzle = await puzzleFor(env,run.date), prompt = puzzle.prompts[run.next_round];
+    const puzzle = await savedPuzzle(env,run.date,run.mode), prompt = puzzle.prompts[run.next_round];
     const raw = typeof data.answer === 'string' ? data.answer.trim().slice(0,256) : '';
     const late = Date.now() > run.round_start + ROUND_MS;
     // A small network grace period applies only to the client's timed submission.
@@ -136,18 +140,19 @@ async function api(request, env, url) {
   }
   return fail('Άγνωστη διεύθυνση.',404);
 }
-export default {
-  async fetch(request,env,ctx) {
+export function createWorker(days = calendar) {
+  async function fetchRequest(request, env) {
     const url = new URL(request.url);
     try {
-      if (url.pathname.startsWith('/api/')) return headers(await api(request,env,url));
+      if (url.pathname.startsWith('/api/')) return headers(await api(request,env,url,days));
       if (!['GET','HEAD'].includes(request.method)) return headers(fail('Method not allowed.',405));
       const docs = documents();
       if (docs[url.pathname]) return headers(new Response(request.method==='HEAD'?null:docs[url.pathname],{headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-cache'}}));
       if (url.pathname === '/') return headers(new Response(request.method==='HEAD'?null:homePage(env),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-cache'}}));
       if (['/privacy','/about'].includes(url.pathname)) return headers(new Response(request.method==='HEAD'?null:infoPage(url.pathname),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'public, max-age=300'}}));
-      if (url.pathname === '/robots.txt') return headers(new Response('User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: http://localhost:3051/sitemap.xml\n',{headers:{'Content-Type':'text/plain; charset=utf-8'}}));
-      if (url.pathname === '/sitemap.xml') return headers(new Response('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+['/','/about','/privacy'].map(p=>`<url><loc>${SITE.origin}${p}</loc></url>`).join('')+'</urlset>',{headers:{'Content-Type':'application/xml; charset=utf-8'}}));
+      const origin = new URL(env.SITE_URL || url.origin).origin;
+      if (url.pathname === '/robots.txt') return headers(new Response(`User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: ${origin}/sitemap.xml\n`,{headers:{'Content-Type':'text/plain; charset=utf-8'}}));
+      if (url.pathname === '/sitemap.xml') return headers(new Response('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+['/','/about','/privacy'].map(p=>`<url><loc>${origin}${p}</loc></url>`).join('')+'</urlset>',{headers:{'Content-Type':'application/xml; charset=utf-8'}}));
       // R2 is private: expose only deliberately public, versioned assets.
       if (url.pathname.startsWith('/media/')) {
         const key=url.pathname.slice(7);
@@ -160,5 +165,7 @@ export default {
       const asset = await env.ASSETS.fetch(request);
       return headers(asset, asset.ok ? { 'Cache-Control': url.pathname.endsWith('.woff2') ? 'public, max-age=31536000, immutable' : 'public, max-age=300' } : {});
     } catch (e) { console.error('Request failed:',e.message); return headers(fail('Η σύνδεση διακόπηκε. Δοκίμασε ξανά.',503)); }
-  },
-};
+  }
+  return { fetch: fetchRequest };
+}
+export default createWorker();
