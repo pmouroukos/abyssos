@@ -26,13 +26,14 @@ export function homePage(env = {}) {
     <p id="daily-status" role="status">Έλεγχος ημερήσιου προγράμματος…</p>
     <button id="start-btn" class="begin-btn" disabled>Ημερήσια κατάδυση</button>
     <div class="intro-meta"><span id="day-number">…</span><nav><button id="logbook-btn">Ιστορικό</button><button id="guide-btn">Οδηγός</button><button id="practice-btn">Πιλοτική εξάσκηση</button></nav></div>
+    ${env.LOCAL_DEVELOPMENT === 'true' ? '<button class="quiet" data-action="preview">Προεπισκόπηση νέας επτάδας</button>' : ''}
     <p id="boot-error" class="error" hidden></p></div>
   <div id="answer-dock" class="answer-dock" hidden><div class="answer-status" role="status" id="answer-status"></div><form id="answer-form" autocomplete="off"><div class="timer" aria-label="Δευτερόλεπτα που απομένουν"><span id="timer-number">25</span><svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="25"/><circle class="timer-ring" cx="30" cy="30" r="25"/></svg></div><div class="input-wrap"><label class="sr-only" for="answer">Η απάντησή σου</label><input id="answer" name="answer" placeholder="Απάντηση…" maxlength="256" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="send"><div class="time-bar"></div></div><button id="submit-btn" type="submit">Υποβολή</button></form></div><p class="preview-label pixel-frame" id="preview-label" hidden></p>
   <div class="next-wrap" id="next-wrap" hidden><button class="next-btn" id="next-btn">Συνέχεια ▼</button></div>
   <section class="results" id="results" aria-label="Αποτελέσματα" hidden tabindex="-1"></section>
   <noscript><div class="noscript">Ενεργοποίησε τη JavaScript για να παίξεις.</div></noscript></main>
   <dialog id="menu-dialog" class="panel"><button class="close" data-close aria-label="Κλείσιμο μενού">×</button><h2>Μενού</h2>
-    <nav class="menu-nav"><button data-action="daily" disabled>Ημερήσια κατάδυση</button><button data-action="practice">Εξάσκηση</button><button data-action="logbook">Ιστορικό</button><button data-action="guide">Οδηγός</button><button data-action="settings">Ρυθμίσεις</button><a href="/about">Σχετικά με το Abyssos</a><a href="/privacy">Απόρρητο</a></nav></dialog>
+    <nav class="menu-nav">${env.LOCAL_DEVELOPMENT === 'true' ? '<button data-action="preview">Προεπισκόπηση νέας επτάδας</button>' : ''}<button data-action="daily" disabled>Ημερήσια κατάδυση</button><button data-action="practice">Εξάσκηση</button><button data-action="logbook">Ιστορικό</button><button data-action="guide">Οδηγός</button><button data-action="settings">Ρυθμίσεις</button><a href="/about">Σχετικά με το Abyssos</a><a href="/privacy">Απόρρητο</a></nav></dialog>
   <dialog id="settings-dialog" class="panel"><button class="close" data-close aria-label="Κλείσιμο ρυθμίσεων">×</button><h2>Ρυθμίσεις</h2>
     ${settings.map(([key,title,help]) => `<label class="setting"><span><strong>${title}</strong><small>${help}</small></span><input type="checkbox" data-setting="${key}"><span class="toggle" aria-hidden="true"></span></label>`).join('')}
     <p><a href="/privacy">Απόρρητο</a> · <a href="/about">Σχετικά</a></p></dialog>

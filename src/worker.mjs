@@ -1,7 +1,8 @@
 import { SITE } from './config.mjs';
 import { documents } from './docs.mjs';
 import { homePage, infoPage } from './html.mjs';
-import { calendar, greekEdition } from './content/catalog.mjs';
+import { calendar, createCalendar, greekEdition } from './content/catalog.mjs';
+import { FIRST_GREEK_SEVEN } from './content/first-greek-seven.mjs';
 import { TIERS, matchAnswer, athensDate, resetAt, ROUND_MS, PREVIEW_MS } from '../public/rules.mjs';
 
 const json = (data, status = 200, extra = {}) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store', ...extra } });
@@ -20,22 +21,27 @@ async function saveEdition(env, edition, mode) {
   await env.DB.prepare('INSERT OR IGNORE INTO puzzles(date,mode,day_number,source,content) VALUES(?,?,?,?,?)')
     .bind(edition.date, mode, edition.dayNumber, edition.source, JSON.stringify(edition)).run();
 }
+function puzzleForRun(env, run) {
+  return run.local_preview ? JSON.parse(run.local_preview) : savedPuzzle(env, run.date, run.mode);
+}
 function promptDTO(puzzle) {
   return { date: puzzle.date, dayNumber: puzzle.dayNumber, source: puzzle.source, resetsAt: resetAt(puzzle.date), prompts: puzzle.prompts.map(({ id, text, rule }) => ({ id, text, rule })) };
 }
 async function state(env, run) {
   const results = (await env.DB.prepare('SELECT round,raw_answer AS rawAnswer,answer_id AS answerId,answer,tier,score FROM answers WHERE run_id=? ORDER BY round').bind(run.id).all()).results;
-  const puzzle = await savedPuzzle(env, run.date, run.mode);
+  const puzzle = await puzzleForRun(env, run);
   for (const result of results) {
     if (result.answer && !result.answerId) {
       result.answerId = puzzle.prompts[result.round].answers.find(a => a.answer === result.answer)?.id ?? null;
     }
   }
-  return { ...promptDTO(puzzle), runId: run.id, mode: run.mode, round: run.next_round, roundStart: run.round_start, pausedAt: run.paused_at || null, serverNow: Date.now(), completed: !!run.completed, results, score: results.reduce((s, r) => s + r.score, 0) };
+  return { ...promptDTO(puzzle), runId: run.id, ...(run.local_preview ? { preview: true } : {}), mode: run.mode, round: run.next_round, roundStart: run.round_start, pausedAt: run.paused_at || null, serverNow: Date.now(), completed: !!run.completed, results, score: results.reduce((s, r) => s + r.score, 0) };
 }
 async function ownRun(env, id, player) {
   if (!/^[a-f0-9-]{36}$/.test(id || '')) return null;
-  return env.DB.prepare('SELECT * FROM runs WHERE id=? AND player=?').bind(id, player || '').first();
+  const run = await env.DB.prepare('SELECT * FROM runs WHERE id=? AND player=?').bind(id, player || '').first();
+  if (run?.local_preview && env.LOCAL_DEVELOPMENT !== 'true') return null;
+  return run;
 }
 async function limit(env, request, player) {
   const window = Math.floor(Date.now() / 60000);
@@ -60,7 +66,7 @@ async function api(request, env, url, days) {
   if (request.method === 'GET' && path === '/api/review') {
     const run = await ownRun(env, url.searchParams.get('run'), player);
     if (!run?.completed) return fail('Ολοκλήρωσε τη βουτιά για να δεις τις απαντήσεις.', 403);
-    const puzzle = await savedPuzzle(env, run.date, run.mode);
+    const puzzle = await puzzleForRun(env, run);
     const population = run.mode === 'practice' ? [] : (await env.DB.prepare("SELECT r.id,SUM(a.score) AS score FROM runs r JOIN answers a ON a.run_id=r.id WHERE r.date=? AND r.mode='daily' AND r.completed=1 GROUP BY r.id").bind(run.date).all()).results;
     const own = await state(env, run);
     const others = population.filter(p => p.id !== run.id);
@@ -75,14 +81,19 @@ async function api(request, env, url, days) {
   let data; try { const raw = await request.text(); if (raw.length > 8000) return fail('Το αίτημα είναι πολύ μεγάλο.', 413); data = JSON.parse(raw); } catch { return fail('Μη έγκυρο αίτημα.'); }
   if (!data || typeof data !== 'object' || Array.isArray(data)) return fail('Μη έγκυρο αίτημα.');
   if (path === '/api/start') {
-    const id = player || crypto.randomUUID(), mode = data.practice === true ? 'practice' : 'daily';
-    const edition = greekEdition(date, mode, days);
+    const preview = data.preview === true;
+    if (preview && env.LOCAL_DEVELOPMENT !== 'true') return fail('Άγνωστη διεύθυνση.', 404);
+    const id = player || crypto.randomUUID(), mode = preview || data.practice === true ? 'practice' : 'daily';
+    const edition = preview
+      ? greekEdition(date, 'daily', createCalendar([{ date, prompts: FIRST_GREEK_SEVEN }]))
+      : greekEdition(date, mode, days);
+    if (preview) edition.source = 'Abyssos · Τοπική προεπισκόπηση νέας επτάδας';
     if (!edition) return fail('Δεν έχει προγραμματιστεί ημερήσια επτάδα για σήμερα. Μπορείς να παίξεις την πιλοτική στην εξάσκηση.', 404);
     let run = mode === 'daily' ? await env.DB.prepare("SELECT * FROM runs WHERE player=? AND date=? AND mode='daily'").bind(id, date).first() : null;
     if (!run) {
-      await saveEdition(env, edition, mode);
+      if (!preview) await saveEdition(env, edition, mode);
       const rid = crypto.randomUUID();
-      await env.DB.prepare('INSERT OR IGNORE INTO runs(id,player,date,mode,round_start,created_at) VALUES(?,?,?,?,?,?)').bind(rid, id, date, mode, Date.now() + PREVIEW_MS, Date.now()).run();
+      await env.DB.prepare('INSERT OR IGNORE INTO runs(id,player,date,mode,round_start,created_at,local_preview) VALUES(?,?,?,?,?,?,?)').bind(rid, id, date, mode, Date.now() + PREVIEW_MS, Date.now(), preview ? JSON.stringify(edition) : null).run();
       run = mode === 'daily' ? await env.DB.prepare("SELECT * FROM runs WHERE player=? AND date=? AND mode='daily'").bind(id,date).first() : await ownRun(env,rid,id);
     }
     return json(await state(env, run), 200, { 'Set-Cookie': `abyssos_player=${id}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000${url.protocol === 'https:' ? '; Secure' : ''}` });
@@ -110,7 +121,7 @@ async function api(request, env, url, days) {
     if (run.paused_at) return fail('Κλείσε το μενού για να συνεχίσεις.',409);
     if (run.completed || run.round_start === null || data.round !== run.next_round) return json({ state: await state(env, run), alreadyScored: true });
     if (Date.now() < run.round_start && env.LOCAL_DEVELOPMENT !== 'true') return fail('Ο χρόνος απάντησης δεν έχει αρχίσει ακόμη.',409);
-    const puzzle = await savedPuzzle(env,run.date,run.mode), prompt = puzzle.prompts[run.next_round];
+    const puzzle = await puzzleForRun(env,run), prompt = puzzle.prompts[run.next_round];
     const raw = typeof data.answer === 'string' ? data.answer.trim().slice(0,256) : '';
     const late = Date.now() > run.round_start + ROUND_MS;
     // A small network grace period applies only to the client's timed submission.
