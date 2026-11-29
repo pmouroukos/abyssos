@@ -28,6 +28,7 @@ function database(beforeMigration){
   db.exec(readFileSync(new URL('../migrations/0003_answer_id.sql',import.meta.url),'utf8'));
   beforeMigration?.(db);
   db.exec(readFileSync(new URL('../migrations/0004_puzzle_modes.sql',import.meta.url),'utf8'));
+  db.exec(readFileSync(new URL('../migrations/0005_local_preview.sql',import.meta.url),'utf8'));
   const prepare=sql=>({
     bind(...args){
       const s=db.prepare(sql);
@@ -238,4 +239,48 @@ test('robots and sitemap follow the Abyssos site origin', async () => {
     const fallback = await (await worker.fetch(request,{})).text();
     assert.match(fallback,/https:\/\/preview\.example\//);
   }
+});
+
+test('local previews preserve the pilot, daily attempts and complete answer sheets', async () => {
+  const { FIRST_GREEK_SEVEN } = await import('../src/content/first-greek-seven.mjs');
+  const s = service();
+  const daily = (await s.call('/api/start', {})).body;
+  const preview = (await s.call('/api/start', {preview:true})).body;
+  assert.equal(preview.mode, 'practice');
+  assert.equal(preview.preview, true);
+  assert.equal(preview.prompts[0].id, FIRST_GREEK_SEVEN[0].id);
+  assert.ok(preview.prompts.every(p => !p.answers && !p.sources));
+  assert.equal((await s.call('/api/review?run='+preview.runId)).status,403);
+  const practice = (await s.call('/api/start', {practice:true})).body;
+  assert.equal(practice.prompts[0].id, PILOT[0].id);
+  assert.equal((await s.call('/api/start', {})).body.runId,daily.runId);
+  for (const [round,prompt] of FIRST_GREEK_SEVEN.entries()) {
+    const result = await s.call('/api/answer', {
+      runId:preview.runId,round,answer:prompt.answers[0].locales.el.name,confirm:true,
+    });
+    assert.equal(result.body.result.score,10);
+    if(round<6) await s.call('/api/next',{runId:preview.runId});
+  }
+  const resumed = (await s.call('/api/state?run='+preview.runId)).body;
+  assert.equal(resumed.completed,true);
+  assert.equal(resumed.score,70);
+  const review = (await s.call('/api/review?run='+preview.runId)).body;
+  assert.equal(review.population,0);
+  assert.equal(review.betterThan,null);
+  for (const [i,prompt] of review.prompts.entries()) {
+    assert.equal(prompt.answers.length,FIRST_GREEK_SEVEN[i].expectedAnswers);
+    assert.deepEqual(prompt.sources,FIRST_GREEK_SEVEN[i].sources);
+  }
+  assert.notEqual((await s.call('/api/start',{preview:true})).body.runId,preview.runId);
+  assert.equal((await s.env.DB.prepare("SELECT COUNT(*) AS n FROM runs WHERE mode='daily'").first()).n,1);
+  for (const local of ['false', undefined]) {
+    s.env.LOCAL_DEVELOPMENT=local;
+    assert.equal((await s.call('/api/start',{preview:true})).status,404);
+    assert.equal((await s.call('/api/state?run='+preview.runId)).status,404);
+    assert.equal((await s.call('/api/answer',{runId:preview.runId})).status,404);
+    assert.equal((await s.call('/api/review?run='+preview.runId)).status,403);
+    assert.ok(!homePage(s.env).includes('data-action="preview"'));
+    assert.equal((await s.call('/api/start',{practice:true})).body.prompts[0].id,PILOT[0].id);
+  }
+  s.env.DB.close();
 });
