@@ -284,3 +284,62 @@ test('local previews preserve the pilot, daily attempts and complete answer shee
   }
   s.env.DB.close();
 });
+
+test('typos score on first submission near the deadline and preserve raw input on reload', async t => {
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-01T10:00:00Z')});
+  const edition = fixture(athensDate());
+  edition.prompts[0].answers = [{
+    id:'tomato', tier:'plankton', locales:{el:{name:'Ντομάτα',aliases:['Τομάτα']}},
+  }];
+  edition.prompts[0].expectedAnswers=1;
+  const s = service(database(),[edition]);
+  s.env.LOCAL_DEVELOPMENT='false';
+  const game=(await s.call('/api/start',{})).body;
+  t.mock.timers.tick(3000+24999);
+  const result=await s.call('/api/answer',{runId:game.runId,round:0,answer:'ντομαατ',confirm:false,previewCorrection:true});
+  assert.equal(result.body.correction,undefined);
+  assert.equal(result.body.result.answer,'Ντομάτα');
+  assert.equal(result.body.result.rawAnswer,'ντομαατ');
+  assert.equal(result.body.result.score,10);
+  const restored=(await s.call('/api/state?run='+game.runId)).body;
+  assert.equal(restored.results[0].rawAnswer,'ντομαατ');
+  assert.equal(restored.results[0].answer,'Ντομάτα');
+  const duplicate=await s.call('/api/answer',{runId:game.runId,round:0,answer:'ντοματ'});
+  assert.equal(duplicate.body.state.score,10);
+  s.env.DB.close();
+
+  for (const [elapsed,timeout,score] of [[25001,false,0],[25001,true,10],[26501,true,0]]) {
+    const late=service(database(),[edition]);
+    late.env.LOCAL_DEVELOPMENT='false';
+    const run=(await late.call('/api/start',{})).body;
+    t.mock.timers.tick(3000+elapsed);
+    const submission=await late.call('/api/answer',{runId:run.runId,round:0,answer:'ντοματ',timeout});
+    assert.equal(submission.body.result.score,score);
+    late.env.DB.close();
+  }
+});
+
+test('ambiguous edits request clarification without advancing the round and expire for zero', async () => {
+  const edition=fixture(athensDate());
+  edition.prompts[0].answers=['Άσπρος','Άσπρες'].map((name,i)=>({
+    id:'ambiguous-'+i,tier:'rare',locales:{el:{name,aliases:[]}},
+  }));
+  edition.prompts[0].expectedAnswers=2;
+  const s=service(database(),[edition]);
+  const game=(await s.call('/api/start',{})).body;
+  const ambiguous=await s.call('/api/answer',{runId:game.runId,round:0,answer:'ασπρασ',confirm:true});
+  assert.equal(ambiguous.body.ambiguous,true);
+  assert.match(ambiguous.body.message,/πιο συγκεκριμένα/);
+  const unchanged=(await s.call('/api/state?run='+game.runId)).body;
+  assert.equal(unchanged.round,0);
+  assert.equal(unchanged.score,0);
+  assert.equal(unchanged.results.length,0);
+  assert.equal(unchanged.roundStart,game.roundStart);
+  await s.env.DB.prepare('UPDATE runs SET round_start=? WHERE id=?').bind(Date.now()-25001,game.runId).run();
+  const expired=await s.call('/api/answer',{runId:game.runId,round:0,answer:'ασπρασ',timeout:true});
+  assert.equal(expired.body.result.answer,null);
+  assert.equal(expired.body.result.rawAnswer,'ασπρασ');
+  assert.equal(expired.body.result.score,0);
+  assert.equal(expired.body.state.round,1);
+  s.env.DB.close();
+});

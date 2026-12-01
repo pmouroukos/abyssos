@@ -127,7 +127,11 @@ async function api(request, env, url, days) {
     // A small network grace period applies only to the client's timed submission.
     // A late manual request cannot revive an expired answer window.
     const timely = !late || (data.timeout === true && Date.now() <= run.round_start + ROUND_MS + 1500);
-    const match = raw && timely ? matchAnswer(raw,prompt.answers) : null;
+    const candidate = raw && timely ? matchAnswer(raw,prompt.answers) : null;
+    if (candidate?.ambiguous && !late && !data.timeout) {
+      return json({ rejected: true, ambiguous: true, message: 'Η γραφή ταιριάζει σε περισσότερες απαντήσεις. Γράψε πιο συγκεκριμένα όσο απομένει χρόνος.' });
+    }
+    const match = candidate?.ambiguous ? null : candidate;
     if (!match && raw && !late && !data.timeout) return json({ rejected: true, message: `Η απάντηση «${raw}» δεν βρέθηκε. Δοκίμασε ξανά.` });
     if (match?.correction && data.confirm !== true && !late && !data.timeout && data.previewCorrection !== false) return json({ correction: match.answer, original: raw });
     const result = { round: run.next_round, rawAnswer: raw || null, answerId: match?.id || null, answer: match?.answer || null, tier: match?.tier || null, score: match ? TIERS[match.tier].score : 0, quip: match?.quip || null, promptText: prompt.text };

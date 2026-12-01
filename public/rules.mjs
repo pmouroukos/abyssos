@@ -22,6 +22,22 @@ export function normalize(value) {
   return String(value).normalize('NFD').toLowerCase().replace(/\p{M}/gu, '')
     .replace(/ς/g, 'σ').replace(/[.’'()]/g, '').trim().replace(/[\s-]+/g, ' ');
 }
+// With a threshold of one edit, only the first differing position matters.
+function oneEditApart(left, right) {
+  const a = [...left], b = [...right];
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let index = 0;
+  while (index < a.length && a[index] === b[index]) index++;
+  const tail = (chars, start) => chars.slice(start).join('');
+  if (a.length < b.length) return tail(a, index) === tail(b, index + 1);
+  if (a.length > b.length) return tail(a, index + 1) === tail(b, index);
+  if (index === a.length) return false;
+  return tail(a, index + 1) === tail(b, index + 1)
+    || (a[index] === b[index + 1] && a[index + 1] === b[index]
+      && tail(a, index + 2) === tail(b, index + 2));
+}
+const longEnoughForTypo = text => (text.match(/\p{L}/gu) || []).length >= 5;
+
 export function matchAnswer(input, answers) {
   const key = normalize(input);
   if (!key || key.length > 256) return null;
@@ -29,7 +45,18 @@ export function matchAnswer(input, answers) {
     if (key === normalize(item.answer)) return { ...item, correction: false };
     if (item.aliases.some(alias => normalize(alias) === key)) return { ...item, correction: true };
   }
-  return null;
+  if (!longEnoughForTypo(key)) return null;
+  const matches = new Map();
+  for (const item of answers) {
+    const spellings = [item.answer, ...item.aliases].map(normalize);
+    if (spellings.some(word => longEnoughForTypo(word) && oneEditApart(key, word))) {
+      // Old snapshots may lack IDs. Their canonical answer is the stable fallback.
+      matches.set(item.id ?? item.answer, item);
+    }
+  }
+  if (matches.size > 1) return { ambiguous: true };
+  const match = matches.values().next().value;
+  return match ? { ...match, correction: false, typo: true } : null;
 }
 
 const calendar = new Intl.DateTimeFormat('sv-SE', {
