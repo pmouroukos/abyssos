@@ -16,8 +16,8 @@ export const FIRST_GREEK_SEVEN = [
       answer('gr01-salad-onion', 'schooler', 'Κρεμμύδι', 'Κρεμμύδια'),
       answer('gr01-salad-olive', 'schooler', 'Ελιές', 'Ελιά'),
       answer('gr01-salad-feta', 'plankton', 'Φέτα', 'Τυρί φέτα'),
-      answer('gr01-salad-oregano', 'deepcut', 'Ρίγανη'),
-      answer('gr01-salad-oil', 'rare', 'Παρθένο ελαιόλαδο', 'Ελαιόλαδο', 'Λάδι', 'Έξτρα παρθένο ελαιόλαδο'),
+      answer('gr01-salad-oregano', 'krillion', 'Ρίγανη'),
+      answer('gr01-salad-oil', 'deepcut', 'Ελαιόλαδο', 'Παρθένο ελαιόλαδο', 'Λάδι', 'Έξτρα παρθένο ελαιόλαδο'),
     ]),
   round('gr01-regions',
     'Ονόμασε μία από τις 13 Περιφέρειες της Ελλάδας.',
@@ -65,8 +65,8 @@ export const FIRST_GREEK_SEVEN = [
     10, [
       'https://rsis.ramsar.org/sites/default/files/rsiswp_search/exports/Ramsar-Sites-annotated-summary-Greece.pdf',
     ], [
-      answer('gr01-wetlands-evros', 'plankton', 'Δέλτα Έβρου', 'Δέλτα του Έβρου'),
-      answer('gr01-wetlands-vistonis', 'deepcut', 'Βιστωνίδα, Πόρτο Λάγος, Ισμαρίδα και γειτονικές λιμνοθάλασσες', 'Βιστωνίδα', 'Λίμνη Βιστωνίδα', 'Πόρτο Λάγος', 'Ισμαρίδα', 'Λίμνη Ισμαρίδα', 'Λίμνη Μητρικού'),
+      answer('gr01-wetlands-evros', 'plankton', 'Δέλτα Έβρου', 'Δέλτα του Έβρου', 'Έβρος'),
+      answer('gr01-wetlands-vistonis', 'deepcut', 'Βιστωνίδα, Πόρτο Λάγος, Ισμαρίδα και γειτονικές λιμνοθάλασσες', 'Ισμαρίδα', 'Βιστωνίδα', 'Λίμνη Βιστωνίδα', 'Πόρτο Λάγος', 'Ισμαρίδα', 'Λίμνη Ισμαρίδα', 'Λίμνη Μητρικού'),
       answer('gr01-wetlands-nestos', 'schooler', 'Δέλτα Νέστου και γειτονικές λιμνοθάλασσες', 'Δέλτα Νέστου', 'Δέλτα του Νέστου'),
       answer('gr01-wetlands-volvi', 'rare', 'Λίμνες Βόλβη και Κορώνεια', 'Βόλβη και Κορώνεια', 'Κορώνεια και Βόλβη', 'Λίμνη Βόλβη', 'Λίμνη Κορώνεια', 'Βόλβη', 'Κορώνεια'),
       answer('gr01-wetlands-kerkini', 'plankton', 'Τεχνητή λίμνη Κερκίνη', 'Λίμνη Κερκίνη', 'Κερκίνη'),
@@ -116,7 +116,7 @@ export const FIRST_GREEK_SEVEN = [
     ]),
   round('gr01-winds',
     'Ονόμασε έναν από τους οκτώ ανέμους που είναι χαραγμένοι στον Πύργο των Ανέμων της Αθήνας.',
-    'Δώσε το όνομα της προσωποποίησης σε μία από τις οκτώ όψεις. Γίνονται δεκτές τεκμηριωμένες παραλλαγές του ονόματος. Η κατεύθυνση από μόνη της δεν αρκεί.',
+    'Δώσε το όνομα της προσωποποίησης σε μία από τις οκτώ όψεις. Η κατεύθυνση από μόνη της δεν αρκεί.',
     8, [
       'https://www.culture.gov.gr/DocLib/PP2018_Pnoes_Anemon_entypo.pdf',
       'https://eng.travelogues.gr/item.php?view=39921',
