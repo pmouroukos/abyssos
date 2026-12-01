@@ -33,7 +33,9 @@
       "answers": 11
     }
   ],
-  "scheduledDates": [],
+  "scheduledDates": [
+    "2026-11-30"
+  ],
   "documents": [
     "/llms.txt",
     "/pricing.md",
