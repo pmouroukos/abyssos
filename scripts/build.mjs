@@ -4,7 +4,8 @@ import { shrimp, fish, squid, angler } from './pixel-art.mjs';
 import { siClaude, siPerplexity, siGooglegemini } from 'simple-icons';
 import { documents } from '../src/docs.mjs';
 import { SITE } from '../src/config.mjs';
-import { calendar } from '../src/content/catalog.mjs';
+import { calendar, validateEditorialPrompts } from '../src/content/catalog.mjs';
+import { PENDING_EDITIONS } from '../src/content/schedule.mjs';
 import { PILOT } from '../src/content/pilot.mjs';
 
 await mkdir('public/assets',{recursive:true});
@@ -27,6 +28,10 @@ const report = {
   name: SITE.name, languages: SITE.languages,
   rounds: PILOT.map(p => ({ id: p.id, answers: p.answers.length })),
   scheduledDates: [...calendar.keys()].sort(),
+  pendingEditions: PENDING_EDITIONS.map(({id,status,prompts}) => {
+    validateEditorialPrompts(prompts);
+    return {id,status,answers:prompts.map(p=>p.expectedAnswers),blockedRounds:prompts.filter(p=>p.editorialBlock).map(p=>p.id)};
+  }),
   documents: Object.keys(documents()),
 };
 await writeFile('docs/build-report.json', JSON.stringify(report, null, 2) + '\n');
