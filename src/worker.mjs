@@ -94,7 +94,7 @@ async function api(request, env, url, days) {
       : greekEdition(date, mode, days);
     if (preview) {
       edition.previewLabel = data.preview === 'second'
-        ? `Δεύτερη υποψήφια · ${SECOND_GREEK_EDITION.date} · μη έτοιμη`
+        ? 'Δεύτερη υποψήφια · χωρίς ημερομηνία · υπό έλεγχο'
         : 'Προεπισκόπηση πρώτης επτάδας';
       edition.source = 'Abyssos · ' + edition.previewLabel;
     }

@@ -286,13 +286,13 @@ test('local previews preserve the pilot, daily attempts and complete answer shee
   s.env.DB.close();
 });
 
-test('second preview completes five scored and two explicitly unscored rounds without touching daily or first preview', async () => {
+test('revised second preview completes seven scored rounds without touching daily or first preview', async () => {
   const s=service();
   const daily=(await s.call('/api/start',{})).body;
   const first=(await s.call('/api/start',{preview:true})).body;
   const second=(await s.call('/api/start',{preview:'second'})).body;
   assert.equal(second.mode,'practice');
-  assert.match(second.previewLabel,/Δεύτερη.*2026-12-02.*μη έτοιμη/);
+  assert.match(second.previewLabel,/Δεύτερη.*χωρίς ημερομηνία.*υπό έλεγχο/);
   assert.equal(second.prompts.length,7);
   assert.ok(second.prompts.every(p=>!p.answers&&!p.sources));
   assert.equal((await s.call('/api/review?run='+second.runId)).status,403);
@@ -317,8 +317,8 @@ test('second preview completes five scored and two explicitly unscored rounds wi
   }
   const resumed=(await s.call('/api/state?run='+second.runId)).body;
   assert.equal(resumed.completed,true);
-  assert.equal(resumed.score,50);
-  assert.equal(resumed.results.filter(r=>r.unscored).length,2);
+  assert.equal(resumed.score,70);
+  assert.equal(resumed.results.filter(r=>r.unscored).length,0);
   const review=(await s.call('/api/review?run='+second.runId)).body;
   assert.equal(review.population,0);assert.equal(review.betterThan,null);
   review.prompts.forEach((p,i)=>{
@@ -341,7 +341,25 @@ test('second preview completes five scored and two explicitly unscored rounds wi
   s.env.DB.close();
 });
 
-test('December 2 has no public edition until the candidate is reviewed', async t => {
+test('a saved editorial blocker still requires an explicit unscored continuation', async () => {
+  const s=service();
+  const run=(await s.call('/api/start',{preview:'second'})).body;
+  const saved=await s.env.DB.prepare('SELECT local_preview FROM runs WHERE id=?').bind(run.runId).first();
+  const snapshot=JSON.parse(saved.local_preview);
+  snapshot.prompts[0].answers=[];
+  snapshot.prompts[0].editorialBlock='Εκκρεμεί έλεγχος — χωρίς βαθμολόγηση.';
+  await s.env.DB.prepare('UPDATE runs SET local_preview=? WHERE id=?').bind(JSON.stringify(snapshot),run.runId).run();
+  const resumed=(await s.call('/api/state?run='+run.runId)).body;
+  assert.ok(resumed.prompts[0].editorialBlock);
+  assert.equal((await s.call('/api/answer',{runId:run.runId,round:0,answer:'γλυκό',skipEditorial:true})).status,409);
+  assert.equal((await s.call('/api/answer',{runId:run.runId,round:0})).status,409);
+  const result=(await s.call('/api/answer',{runId:run.runId,round:0,skipEditorial:true})).body.result;
+  assert.equal(result.unscored,true);assert.equal(result.score,0);assert.equal(result.rawAnswer,null);
+  assert.equal((await s.call('/api/state?run='+run.runId)).body.results[0].unscored,true);
+  s.env.DB.close();
+});
+
+test('the formerly requested date has no public edition', async t => {
   t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-02T10:00:00Z')});
   const env={DB:database(),LOCAL_DEVELOPMENT:'false'};
   const response=await worker.fetch(new Request('http://localhost/api/today'),env);

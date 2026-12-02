@@ -39,21 +39,17 @@
   "pendingEditions": [
     {
       "id": "second",
-      "date": "2026-12-02",
       "status": "needs-review",
       "answers": [
-        14,
-        6,
-        13,
-        4,
         5,
-        0,
-        0
+        6,
+        10,
+        9,
+        5,
+        6,
+        13
       ],
-      "blockedRounds": [
-        "g2-tropo",
-        "g2-cities"
-      ]
+      "blockedRounds": []
     }
   ],
   "documents": [

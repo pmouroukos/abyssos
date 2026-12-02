@@ -45,18 +45,18 @@ try {
       assert.doesNotMatch(await page.locator('#land-quip').textContent(),/Ο χρόνος τελείωσε/);
     } else {
       if(i===0) {
-        await page.locator('#answer').fill('μπουγάτσα');await page.locator('#submit-btn').click();
+        await page.locator('#answer').fill('καυτερό');await page.locator('#submit-btn').click();
         await page.locator('#answer-status').filter({hasText:'δεν βρέθηκε'}).waitFor();
       }
-      await page.locator('#answer').fill(p.answers[0].locales.el.name);
+      await page.locator('#answer').fill(i===2 ? (mobile?'Ίος':'Σίφνος') : p.answers[0].locales.el.name);
       await page.locator('#submit-btn').click();await phase('landed');
     }
     await page.locator('#next-btn').click();
   }
   await phase('done');
-  assert.match(await page.locator('.result-header').textContent(),/Δεύτερη.*μη έτοιμη/);
-  assert.match(await page.locator('.result-score').textContent(),/50 πόντοι δοκιμής/);
-  assert.equal(await page.locator('#copy-result').count(),0);
+  assert.match(await page.locator('.result-header').textContent(),/Δεύτερη.*χωρίς ημερομηνία.*υπό έλεγχο/);
+  assert.match(await page.locator('.result-score').textContent(),/70 \/ 700/);
+  assert.equal(await page.locator('#copy-result').count(),1);
   for(const [i,p] of bank.entries()) {
     await page.locator(`[data-review="${i}"]`).click();
     const box=page.locator('.review-expanded').nth(i);
@@ -71,10 +71,10 @@ try {
   }
   await page.screenshot({path:`output/second-preview/${size}-review.png`});
   await page.reload();await phase('done');
-  assert.equal(await page.locator('body').getAttribute('data-editorial-preview'),'true');
+  assert.equal(await page.locator('body').getAttribute('data-editorial-preview'),'false');
   const state=await (await page.request.get(base+'/api/state?run='+run.runId)).json();
-  assert.equal(state.results.length,7);assert.equal(state.results.filter(r=>r.unscored).length,2);
-  assert.equal(state.score,50);
+  assert.equal(state.results.length,7);assert.equal(state.results.filter(r=>r.unscored).length,0);
+  assert.equal(state.score,70);
   const history=await page.evaluate(()=>JSON.parse(localStorage.getItem('abyssos:history:v2')));
   assert.equal(Object.values(history).filter(r=>r.mode==='daily').length,0);
   assert.deepEqual(await (await page.request.get(base+'/api/today')).json(),today);
@@ -87,5 +87,5 @@ try {
   await page.locator('#answer').fill('Μύκονος');await page.locator('#submit-btn').click();await phase('landed');
   assert.match(await page.locator('#land-answer').textContent(),/Μύκονος/);
   assert.deepEqual(errors,[]);
-  console.log(`${size}: 7 editorial steps, 5 scored / 2 unscored, 50 test points; all 42 answers and sources in review; reload, first preview, pilot, daily isolation passed; no browser/HTTP 5xx errors.`);
+  console.log(`${size}: 7 scored rounds, 70 points; all 54 answers and sources in review; reload, first preview, pilot, daily isolation passed; no browser/HTTP 5xx errors.`);
 } finally {await browser.close();}

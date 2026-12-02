@@ -52,7 +52,8 @@ function validatePrompts(label, prompts, ids, questions, allowBlocked = false) {
 export function createCalendar(editions) {
   const days = new Map(), ids = new Set(), questions = new Set();
   validatePrompts('pilot', PILOT, ids, questions);
-  for (const { date, prompts } of editions) {
+  for (const { date, prompts, status } of editions) {
+    if (status !== undefined && status !== 'approved') throw new Error('Unapproved edition cannot be published');
     const parsed = Date.parse(date);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(parsed) || new Date(parsed).toISOString().slice(0,10) !== date || days.has(date)) {
       throw new Error(`Invalid or duplicate Athens date: ${date}`);
@@ -65,10 +66,15 @@ export function createCalendar(editions) {
 
 export const calendar = createCalendar(DAILY_EDITIONS);
 
+// Build-time validation does not assign a publication or session date.
+export function validateEditorialPrompts(prompts) {
+  validatePrompts('local preview', prompts, new Set(), new Set(), true);
+}
+
 // Only the LOCAL_DEVELOPMENT-gated start handler may serve this result.
 // Daily validation remains strict: a blocked round can never enter createCalendar.
 export function editorialPreview(date, prompts) {
-  validatePrompts('local preview', prompts, new Set(), new Set(), true);
+  validateEditorialPrompts(prompts);
   return greekEdition(date, 'daily', new Map([[date, prompts]]));
 }
 
