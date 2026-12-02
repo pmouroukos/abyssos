@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import worker, { createWorker } from '../src/worker.mjs';
 import { PILOT } from '../src/content/pilot.mjs';
+import { SECOND_GREEK_SEVEN } from '../src/content/second-greek-seven.mjs';
 import { createCalendar, greekEdition } from '../src/content/catalog.mjs';
 const pilot = greekEdition('2026-11-29', 'practice');
 
@@ -283,6 +284,72 @@ test('local previews preserve the pilot, daily attempts and complete answer shee
     assert.equal((await s.call('/api/start',{practice:true})).body.prompts[0].id,PILOT[0].id);
   }
   s.env.DB.close();
+});
+
+test('second preview completes five scored and two explicitly unscored rounds without touching daily or first preview', async () => {
+  const s=service();
+  const daily=(await s.call('/api/start',{})).body;
+  const first=(await s.call('/api/start',{preview:true})).body;
+  const second=(await s.call('/api/start',{preview:'second'})).body;
+  assert.equal(second.mode,'practice');
+  assert.match(second.previewLabel,/Δεύτερη.*2026-12-02.*μη έτοιμη/);
+  assert.equal(second.prompts.length,7);
+  assert.ok(second.prompts.every(p=>!p.answers&&!p.sources));
+  assert.equal((await s.call('/api/review?run='+second.runId)).status,403);
+  assert.equal((await s.call('/api/start',{preview:'unknown'})).status,404);
+  for(const [round,p] of SECOND_GREEK_SEVEN.entries()) {
+    if(p.editorialBlock) {
+      const bad=await s.call('/api/answer',{runId:second.runId,round,answer:round===5?'τροπολογία':'Αθήνα',skipEditorial:true});
+      assert.equal(bad.status,409);
+      assert.equal((await s.call('/api/state?run='+second.runId)).body.round,round);
+    }
+    const request={runId:second.runId,round,...(p.editorialBlock?{skipEditorial:true}:{answer:p.answers[0].locales.el.name})};
+    const response=await s.call('/api/answer',request);
+    assert.equal(response.status,200);
+    assert.equal(response.body.result.score,p.editorialBlock?0:10);
+    assert.equal(!!response.body.result.unscored,!!p.editorialBlock);
+    if(p.editorialBlock) {
+      assert.equal(response.body.result.answerId,null);
+      assert.equal(response.body.result.rawAnswer,null);
+    }
+    assert.equal((await s.call('/api/answer',request)).body.alreadyScored,true);
+    if(round<6)await s.call('/api/next',{runId:second.runId});
+  }
+  const resumed=(await s.call('/api/state?run='+second.runId)).body;
+  assert.equal(resumed.completed,true);
+  assert.equal(resumed.score,50);
+  assert.equal(resumed.results.filter(r=>r.unscored).length,2);
+  const review=(await s.call('/api/review?run='+second.runId)).body;
+  assert.equal(review.population,0);assert.equal(review.betterThan,null);
+  review.prompts.forEach((p,i)=>{
+    assert.equal(p.answers.length,SECOND_GREEK_SEVEN[i].expectedAnswers);
+    assert.deepEqual(p.sources,SECOND_GREEK_SEVEN[i].sources);
+  });
+  assert.equal((await s.call('/api/start',{})).body.runId,daily.runId);
+  assert.deepEqual((await s.call('/api/state?run='+first.runId)).body.prompts,first.prompts);
+  assert.equal((await s.call('/api/start',{practice:true})).body.prompts[0].id,PILOT[0].id);
+  assert.equal((await s.env.DB.prepare("SELECT COUNT(*) AS n FROM runs WHERE mode='daily'").first()).n,1);
+  assert.equal((await s.env.DB.prepare("SELECT COUNT(*) AS n FROM puzzles WHERE source LIKE '%Δεύτερη%'").first()).n,0);
+  for(const local of ['false',undefined]){
+    s.env.LOCAL_DEVELOPMENT=local;
+    assert.equal((await s.call('/api/start',{preview:'second'})).status,404);
+    assert.equal((await s.call('/api/state?run='+second.runId)).status,404);
+    assert.equal((await s.call('/api/answer',{runId:second.runId,round:6,skipEditorial:true})).status,404);
+    assert.equal((await s.call('/api/review?run='+second.runId)).status,403);
+    assert.ok(!homePage(s.env).includes('data-action="preview-second"'));
+  }
+  s.env.DB.close();
+});
+
+test('December 2 has no public edition until the candidate is reviewed', async t => {
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-02T10:00:00Z')});
+  const env={DB:database(),LOCAL_DEVELOPMENT:'false'};
+  const response=await worker.fetch(new Request('http://localhost/api/today'),env);
+  assert.deepEqual(await response.json(),{available:false,date:'2026-12-02',resetsAt:resetAt('2026-12-02')});
+  const start=await worker.fetch(new Request('http://localhost/api/start',{method:'POST',body:'{}'}),env);
+  assert.equal(start.status,404);
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM runs').first()).n,0);
+  env.DB.close();
 });
 
 test('typos score on first submission near the deadline and preserve raw input on reload', async t => {

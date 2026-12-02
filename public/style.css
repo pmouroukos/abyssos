@@ -229,3 +229,9 @@ body[data-phase="done"] .mascot{z-index:15}
 .subline { color: #29455c; }
 #daily-status { margin: 0; line-height: 1.4; }
 #start-btn:disabled, [data-action="daily"]:disabled { opacity: .55; cursor: default; }
+/* Long editorial scope notes must remain readable above the answer controls. */
+body[data-editorial-preview="true"] .prompt-card { max-height: 48vh; overflow-y: auto; }
+body[data-phase="editorial"] .hud { transform: none; opacity: 1; }
+#editorial-controls { margin-top: 16px; }
+#editorial-controls .quiet { width: 100%; }
+body[data-editorial-preview="true"] .result-score strong { font-size: clamp(24px, 5vw, 48px); }

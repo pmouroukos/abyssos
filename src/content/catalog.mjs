@@ -11,11 +11,14 @@ function registerId(id, ids, context) {
   ids.add(id);
 }
 
-function validatePrompts(label, prompts, ids, questions) {
+function validatePrompts(label, prompts, ids, questions, allowBlocked = false) {
   if (!Array.isArray(prompts) || prompts.length !== ROUNDS) throw new Error(`${label}: expected 7 prompts`);
   for (const prompt of prompts) {
     registerId(prompt.id, ids, label);
     const context = `${label} / ${prompt.id}`;
+    if (prompt.editorialBlock !== undefined && (!allowBlocked || !hasText(prompt.editorialBlock))) {
+      throw new Error(`${context}: editorial blocker cannot be published`);
+    }
     const el = prompt.locales?.el;
     if (!hasText(el?.text) || !hasText(el.rule)) throw new Error(`${context}: missing Greek question or rule`);
     const question = normalize(el.text);
@@ -24,7 +27,8 @@ function validatePrompts(label, prompts, ids, questions) {
     if (!Array.isArray(prompt.sources) || !prompt.sources.length || !prompt.sources.every(
       url => typeof url === 'string' && URL.canParse(url) && ['https:', 'http:'].includes(new URL(url).protocol)
     )) throw new Error(`${context}: expected source URLs`);
-    if (!Array.isArray(prompt.answers) || !prompt.answers.length || prompt.answers.length !== prompt.expectedAnswers) {
+    if (!Array.isArray(prompt.answers) || (!prompt.answers.length && !prompt.editorialBlock) || prompt.answers.length !== prompt.expectedAnswers
+      || (prompt.editorialBlock && prompt.answers.length)) {
       throw new Error(`${context}: expected ${prompt.expectedAnswers} reviewed answers`);
     }
     const spellings = new Map();
@@ -61,6 +65,13 @@ export function createCalendar(editions) {
 
 export const calendar = createCalendar(DAILY_EDITIONS);
 
+// Only the LOCAL_DEVELOPMENT-gated start handler may serve this result.
+// Daily validation remains strict: a blocked round can never enter createCalendar.
+export function editorialPreview(date, prompts) {
+  validatePrompts('local preview', prompts, new Set(), new Set(), true);
+  return greekEdition(date, 'daily', new Map([[date, prompts]]));
+}
+
 export function greekEdition(date, mode, days = calendar) {
   const practice = mode === 'practice';
   const prompts = practice ? PILOT : days.get(date);
@@ -68,8 +79,9 @@ export function greekEdition(date, mode, days = calendar) {
   return {
     date, dayNumber: 1 + Math.round((Date.parse(date) - Date.UTC(2026, 10, 29)) / 86400000),
     source: practice ? 'Abyssos · Πιλοτική επτάδα' : 'Abyssos · Ημερήσια επτάδα',
-    prompts: prompts.map(({ id, locales, sources, answers }) => ({
+    prompts: prompts.map(({ id, locales, sources, answers, editorialBlock }) => ({
       id, ...locales.el, sources,
+      ...(editorialBlock ? { editorialBlock } : {}),
       answers: answers.map(({ id, tier, locales }) => ({ id, tier, answer: locales.el.name, aliases: locales.el.aliases })),
     })),
   };

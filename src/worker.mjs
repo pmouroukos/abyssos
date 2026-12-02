@@ -1,8 +1,9 @@
 import { SITE } from './config.mjs';
 import { documents } from './docs.mjs';
 import { homePage, infoPage } from './html.mjs';
-import { calendar, createCalendar, greekEdition } from './content/catalog.mjs';
+import { calendar, editorialPreview, greekEdition } from './content/catalog.mjs';
 import { FIRST_GREEK_SEVEN } from './content/first-greek-seven.mjs';
+import { SECOND_GREEK_EDITION } from './content/second-greek-seven.mjs';
 import { TIERS, matchAnswer, athensDate, resetAt, ROUND_MS, PREVIEW_MS } from '../public/rules.mjs';
 
 const json = (data, status = 200, extra = {}) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store', ...extra } });
@@ -25,12 +26,15 @@ function puzzleForRun(env, run) {
   return run.local_preview ? JSON.parse(run.local_preview) : savedPuzzle(env, run.date, run.mode);
 }
 function promptDTO(puzzle) {
-  return { date: puzzle.date, dayNumber: puzzle.dayNumber, source: puzzle.source, resetsAt: resetAt(puzzle.date), prompts: puzzle.prompts.map(({ id, text, rule }) => ({ id, text, rule })) };
+  return { date: puzzle.date, dayNumber: puzzle.dayNumber, source: puzzle.source, resetsAt: resetAt(puzzle.date),
+    ...(puzzle.previewLabel ? { previewLabel: puzzle.previewLabel } : {}),
+    prompts: puzzle.prompts.map(({ id, text, rule, editorialBlock }) => ({ id, text, rule, ...(editorialBlock ? { editorialBlock } : {}) })) };
 }
 async function state(env, run) {
   const results = (await env.DB.prepare('SELECT round,raw_answer AS rawAnswer,answer_id AS answerId,answer,tier,score FROM answers WHERE run_id=? ORDER BY round').bind(run.id).all()).results;
   const puzzle = await puzzleForRun(env, run);
   for (const result of results) {
+    if (run.local_preview && puzzle.prompts[result.round].editorialBlock) result.unscored = true;
     if (result.answer && !result.answerId) {
       result.answerId = puzzle.prompts[result.round].answers.find(a => a.answer === result.answer)?.id ?? null;
     }
@@ -81,13 +85,19 @@ async function api(request, env, url, days) {
   let data; try { const raw = await request.text(); if (raw.length > 8000) return fail('Το αίτημα είναι πολύ μεγάλο.', 413); data = JSON.parse(raw); } catch { return fail('Μη έγκυρο αίτημα.'); }
   if (!data || typeof data !== 'object' || Array.isArray(data)) return fail('Μη έγκυρο αίτημα.');
   if (path === '/api/start') {
-    const preview = data.preview === true;
+    const preview = data.preview === true || data.preview === 'second';
+    if (data.preview && !preview) return fail('Άγνωστη προεπισκόπηση.', 404);
     if (preview && env.LOCAL_DEVELOPMENT !== 'true') return fail('Άγνωστη διεύθυνση.', 404);
     const id = player || crypto.randomUUID(), mode = preview || data.practice === true ? 'practice' : 'daily';
     const edition = preview
-      ? greekEdition(date, 'daily', createCalendar([{ date, prompts: FIRST_GREEK_SEVEN }]))
+      ? editorialPreview(date, data.preview === 'second' ? SECOND_GREEK_EDITION.prompts : FIRST_GREEK_SEVEN)
       : greekEdition(date, mode, days);
-    if (preview) edition.source = 'Abyssos · Τοπική προεπισκόπηση νέας επτάδας';
+    if (preview) {
+      edition.previewLabel = data.preview === 'second'
+        ? `Δεύτερη υποψήφια · ${SECOND_GREEK_EDITION.date} · μη έτοιμη`
+        : 'Προεπισκόπηση πρώτης επτάδας';
+      edition.source = 'Abyssos · ' + edition.previewLabel;
+    }
     if (!edition) return fail('Δεν έχει προγραμματιστεί ημερήσια επτάδα για σήμερα. Μπορείς να παίξεις την πιλοτική στην εξάσκηση.', 404);
     let run = mode === 'daily' ? await env.DB.prepare("SELECT * FROM runs WHERE player=? AND date=? AND mode='daily'").bind(id, date).first() : null;
     if (!run) {
@@ -122,12 +132,16 @@ async function api(request, env, url, days) {
     if (run.completed || run.round_start === null || data.round !== run.next_round) return json({ state: await state(env, run), alreadyScored: true });
     if (Date.now() < run.round_start && env.LOCAL_DEVELOPMENT !== 'true') return fail('Ο χρόνος απάντησης δεν έχει αρχίσει ακόμη.',409);
     const puzzle = await puzzleForRun(env,run), prompt = puzzle.prompts[run.next_round];
+    const unscored = !!run.local_preview && !!prompt.editorialBlock;
+    if (unscored && (data.skipEditorial !== true || data.answer)) {
+      return fail('Ο γύρος δεν βαθμολογείται. Συνέχισε τη συντακτική ανασκόπηση χωρίς απάντηση.', 409);
+    }
     const raw = typeof data.answer === 'string' ? data.answer.trim().slice(0,256) : '';
     const late = Date.now() > run.round_start + ROUND_MS;
     // A small network grace period applies only to the client's timed submission.
     // A late manual request cannot revive an expired answer window.
     const timely = !late || (data.timeout === true && Date.now() <= run.round_start + ROUND_MS + 1500);
-    const candidate = raw && timely ? matchAnswer(raw,prompt.answers) : null;
+    const candidate = !unscored && raw && timely ? matchAnswer(raw,prompt.answers) : null;
     if (candidate?.ambiguous && !late && !data.timeout) {
       return json({ rejected: true, ambiguous: true, message: 'Η γραφή ταιριάζει σε περισσότερες απαντήσεις. Γράψε πιο συγκεκριμένα όσο απομένει χρόνος.' });
     }
